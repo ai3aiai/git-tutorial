@@ -1,6 +1,6 @@
 # 脆弱性スキャンのデモ用に、意図的に古いバージョンを固定している。本番で使わないこと。
 Flask==2.0.0
-Werkzeug==2.0.0
+Werkzeug==3.1.9
 Jinja2==3.0.0
 MarkupSafe==2.0.0
 itsdangerous==2.0.0
