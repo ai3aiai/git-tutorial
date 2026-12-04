@@ -1,0 +1,13 @@
+# 脆弱性スキャンのデモ用に、意図的に古いバージョンを固定している。本番で使わないこと。
+Flask==2.0.0
+Werkzeug==2.0.0
+Jinja2==3.0.0
+MarkupSafe==2.0.0
+itsdangerous==2.0.0
+click==8.0.0
+requests==2.25.1
+urllib3==1.26.4
+idna==2.10
+chardet==4.0.0
+certifi==2020.12.5
+PyYAML==5.3.1

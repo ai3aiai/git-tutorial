@@ -1,0 +1,92 @@
+name: sbom-and-vuln-check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: '0 0 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  GH_API_VERSION: '2026-03-10'
+
+jobs:
+  # mainのDependency graphからSBOM（SPDX）を出力する
+  sbom:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Export SBOM from dependency graph
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl -sS --fail-with-body \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "X-GitHub-Api-Version: ${GH_API_VERSION}" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/dependency-graph/sbom" \
+            | jq '.sbom' > sbom.spdx.json
+
+          count=$(jq '.packages | length' sbom.spdx.json)
+          echo "## SBOM: ${count} packages" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload SBOM
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom
+          path: sbom.spdx.json
+
+  # mainで未対応のDependabot alertのうち、High以上が1件でもあれば失敗させる
+  dependabot-alerts:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      vulnerability-alerts: read
+    steps:
+      - name: Check open Dependabot alerts (high/critical)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl -sS --fail-with-body \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "X-GitHub-Api-Version: ${GH_API_VERSION}" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/dependabot/alerts?state=open&severity=high,critical&per_page=100" \
+            > alerts.json
+
+          count=$(jq 'length' alerts.json)
+
+          {
+            echo "## Open Dependabot alerts (high/critical): ${count}"
+            echo ""
+            echo "| Severity | Package | Manifest | Advisory |"
+            echo "|---|---|---|---|"
+            jq -r '.[] | "| \(.security_advisory.severity) | \(.dependency.package.name) | \(.dependency.manifest_path) | \(.security_advisory.ghsa_id) |"' alerts.json
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if [ "$count" -gt 0 ]; then
+            echo "::error::High以上のDependabot alertが ${count} 件あります"
+            exit 1
+          fi
+
+  # PRで追加・変更される依存に High 以上の脆弱性があれば失敗させる
+  dependency-review:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: high
